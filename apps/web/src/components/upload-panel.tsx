@@ -119,10 +119,13 @@ export function UploadPanel() {
         throw new Error(reason ?? "Analysis service did not accept the APK.");
       }
       const result = await response.json();
-      const report = compareMode ? result.submitted : result;
-      sessionStorage.setItem("apkinspector:last-report", JSON.stringify(report));
-      if (compareMode) sessionStorage.setItem("apkinspector:last-comparison", JSON.stringify(result));
-      else sessionStorage.removeItem("apkinspector:last-comparison");
+      if (compareMode) {
+        sessionStorage.setItem("apkinspector:last-comparison", JSON.stringify(result));
+        sessionStorage.removeItem("apkinspector:last-report");
+      } else {
+        sessionStorage.setItem("apkinspector:last-report", JSON.stringify(result));
+        sessionStorage.removeItem("apkinspector:last-comparison");
+      }
       router.push("/report");
     } catch (error) {
       setState("error");

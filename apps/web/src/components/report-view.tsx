@@ -5,18 +5,30 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
+  CircleCheckBig,
+  CircleX,
   Download,
   FileJson,
   Fingerprint,
   GitCompareArrows,
   Info,
+  Minus,
+  Plus,
   Printer,
   ScanSearch,
   ShieldAlert,
 } from "lucide-react";
 
-import { AnalysisReport, ComparisonReport, componentCount, formatBytes } from "@/lib/report";
+import {
+  AnalysisReport,
+  ComparisonReport,
+  comparisonDifferenceCount,
+  comparisonVerdict,
+  componentCount,
+  formatBytes,
+} from "@/lib/report";
 
 const severityIcon = {
   critical: ShieldAlert,
@@ -34,6 +46,155 @@ function downloadJson(report: AnalysisReport) {
   link.download = `${report.metadata.package_name}-apkinspector-report.json`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function downloadComparisonJson(comparison: ComparisonReport) {
+  const blob = new Blob([JSON.stringify(comparison, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${comparison.submitted.metadata.package_name}-comparison.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function shortHash(value: string) {
+  return `${value.slice(0, 12)}…${value.slice(-8)}`;
+}
+
+function certificateSummary(report: AnalysisReport) {
+  const fingerprint = report.metadata.signing.certificates[0]?.sha256;
+  return fingerprint ? shortHash(fingerprint) : "Unsigned or unavailable";
+}
+
+function ComparisonFileCard({ label, report }: { label: string; report: AnalysisReport }) {
+  return (
+    <article className="comparison-file-card">
+      <p className="section-kicker">{label}</p>
+      <h2>{report.filename}</h2>
+      <code>{report.metadata.package_name}</code>
+      <dl>
+        <div><dt>Version</dt><dd>{report.metadata.version_name ?? "Unknown"} ({report.metadata.version_code ?? "—"})</dd></div>
+        <div><dt>Risk score</dt><dd>{report.risk.score}/100 · {report.risk.rating}</dd></div>
+        <div><dt>SHA-256</dt><dd title={report.sha256}>{shortHash(report.sha256)}</dd></div>
+      </dl>
+    </article>
+  );
+}
+
+function DifferenceSection({
+  title,
+  changes = [],
+  added = [],
+  removed = [],
+}: {
+  title: string;
+  changes?: string[];
+  added?: string[];
+  removed?: string[];
+}) {
+  if (!changes.length && !added.length && !removed.length) return null;
+  return (
+    <article className="difference-section">
+      <div className="difference-heading"><h3>{title}</h3><span>{changes.length + added.length + removed.length}</span></div>
+      <ul>
+        {changes.map((item) => <li className="changed" key={item}><ArrowRight aria-hidden="true" /><span>{item}</span></li>)}
+        {added.map((item) => <li className="added" key={`added-${item}`}><Plus aria-hidden="true" /><span><strong>Added</strong>{item}</span></li>)}
+        {removed.map((item) => <li className="removed" key={`removed-${item}`}><Minus aria-hidden="true" /><span><strong>Removed</strong>{item}</span></li>)}
+      </ul>
+    </article>
+  );
+}
+
+function ComparisonView({ comparison }: { comparison: ComparisonReport }) {
+  const verdict = comparisonVerdict(comparison);
+  const differenceCount = comparisonDifferenceCount(comparison);
+  const differences = comparison.differences;
+  const submitted = comparison.submitted;
+  const reference = comparison.reference;
+  const identityChanges = [
+    ...(!differences.package_name_matches
+      ? [`Package name: ${reference.metadata.package_name} → ${submitted.metadata.package_name}`]
+      : []),
+    ...(!differences.signing_certificate_matches
+      ? [`Signing certificate: ${certificateSummary(reference)} → ${certificateSummary(submitted)}`]
+      : []),
+  ];
+  const scoreChanges = differences.risk_score_delta !== 0
+    ? [`Risk score: ${reference.risk.score}/100 → ${submitted.risk.score}/100 (${differences.risk_score_delta > 0 ? "+" : ""}${differences.risk_score_delta})`]
+    : [];
+  const verdictCopy = {
+    identical: {
+      title: "The APKs are identical",
+      body: "Both uploads have the same SHA-256 hash, so they contain the same file bytes.",
+    },
+    similar: {
+      title: "The APKs are similar",
+      body: "The file hashes differ, but no security-relevant difference was found in the compared attributes.",
+    },
+    different: {
+      title: "The APKs are different",
+      body: `${differenceCount} security-relevant ${differenceCount === 1 ? "difference was" : "differences were"} found. Review the exact changes below.`,
+    },
+  }[verdict];
+  const VerdictIcon = verdict === "different" ? CircleX : CircleCheckBig;
+
+  return (
+    <main className="report-page comparison-page">
+      <header className="report-nav">
+        <Link href="/" className="brand"><span className="brand-mark"><ScanSearch aria-hidden="true" /></span><span>APKInspector</span></Link>
+        <div className="report-actions">
+          <button type="button" onClick={() => downloadComparisonJson(comparison)}><FileJson aria-hidden="true" /> Export comparison</button>
+          <button type="button" className="primary-action" onClick={() => window.print()}><Printer aria-hidden="true" /> Print or save PDF</button>
+        </div>
+      </header>
+
+      <div className="report-container">
+        <Link href="/" className="back-link"><ArrowLeft aria-hidden="true" /> New comparison</Link>
+        <section className={`comparison-hero ${verdict}`}>
+          <div className="comparison-verdict-icon"><VerdictIcon aria-hidden="true" /></div>
+          <div>
+            <p className="section-kicker">Trusted APK comparison complete</p>
+            <h1>{verdictCopy.title}</h1>
+            <p>{verdictCopy.body}</p>
+          </div>
+          {comparison.possible_repackaging && <span className="repackaging-badge"><ShieldAlert aria-hidden="true" /> Possible repackaging</span>}
+        </section>
+
+        <section className="comparison-checks" aria-label="Comparison summary">
+          <div className={differences.identical_file ? "match" : "mismatch"}><span>File content</span><strong>{differences.identical_file ? "Exact match" : "Different hash"}</strong></div>
+          <div className={differences.package_name_matches ? "match" : "mismatch"}><span>Package name</span><strong>{differences.package_name_matches ? "Matches" : "Different"}</strong></div>
+          <div className={differences.signing_certificate_matches ? "match" : "mismatch"}><span>Signing identity</span><strong>{differences.signing_certificate_matches ? "Matches" : "Different"}</strong></div>
+        </section>
+
+        <section className="comparison-files" aria-label="Compared APK files">
+          <ComparisonFileCard label="Submitted APK" report={submitted} />
+          <div className="comparison-arrow"><GitCompareArrows aria-hidden="true" /></div>
+          <ComparisonFileCard label="Trusted reference" report={reference} />
+        </section>
+
+        <section className="report-block comparison-differences">
+          <div className="report-block-heading">
+            <div><p className="section-kicker">Exact comparison</p><h2>{differenceCount ? "What changed" : "No material changes"}</h2></div>
+            <span>{differenceCount} {differenceCount === 1 ? "difference" : "differences"}</span>
+          </div>
+          {differenceCount ? (
+            <div className="difference-list">
+              <DifferenceSection title="Identity and signing" changes={identityChanges} />
+              <DifferenceSection title="Permissions" added={differences.added_permissions} removed={differences.removed_permissions} />
+              <DifferenceSection title="Application components" added={differences.added_components} removed={differences.removed_components} />
+              <DifferenceSection title="Observed URLs" added={differences.added_urls} removed={differences.removed_urls} />
+              <DifferenceSection title="Native libraries" added={differences.added_native_libraries} removed={differences.removed_native_libraries} />
+              <DifferenceSection title="Risk assessment" changes={scoreChanges} />
+            </div>
+          ) : (
+            <div className="no-findings"><CheckCircle2 aria-hidden="true" /><div><strong>No compared security attributes changed</strong><p>{differences.identical_file ? "The two files are byte-for-byte identical." : "The hashes differ, but package identity, signing identity, permissions, components, URLs, native libraries, and risk score match."}</p></div></div>
+          )}
+        </section>
+        <p className="report-disclaimer">Similarity is based on the static attributes compared by APKInspector. It does not prove that either APK is safe.</p>
+      </div>
+    </main>
+  );
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
@@ -59,6 +220,8 @@ export function ReportView() {
     if (!serializedComparison) return null;
     try { return JSON.parse(serializedComparison) as ComparisonReport; } catch { return null; }
   }, [serializedComparison]);
+
+  if (comparison) return <ComparisonView comparison={comparison} />;
 
   if (!report) {
     return (
@@ -107,19 +270,6 @@ export function ReportView() {
           <Stat label="DEX files" value={report.archive.dex_files} />
           <Stat label="Native libraries" value={report.archive.native_libraries} />
         </section>
-
-        {comparison && (
-          <section className={`comparison-result ${comparison.possible_repackaging ? "repackaged" : "matched"}`}>
-            <GitCompareArrows aria-hidden="true" />
-            <div>
-              <p className="section-kicker">Trusted APK comparison</p>
-              <h2>{comparison.possible_repackaging ? "Possible repackaging detected" : comparison.differences.identical_file ? "Files are identical" : "Package differences found"}</h2>
-              <p>
-                Certificate {comparison.differences.signing_certificate_matches ? "matches" : "does not match"} · {comparison.differences.added_permissions.length} added permissions · {comparison.differences.added_components.length} added components · risk score {comparison.differences.risk_score_delta >= 0 ? "+" : ""}{comparison.differences.risk_score_delta}
-              </p>
-            </div>
-          </section>
-        )}
 
         <section className="report-block">
           <div className="report-block-heading"><div><p className="section-kicker">Prioritized evidence</p><h2>Security findings</h2></div><span>{report.findings.length} total</span></div>

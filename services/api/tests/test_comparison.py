@@ -78,3 +78,14 @@ def test_compares_identity_permissions_components_and_code() -> None:
     assert differences.added_components == ["com.example.app.ExtraService"]
     assert differences.added_urls == ["http://added.example.test"]
     assert differences.risk_score_delta == 30
+
+
+def test_two_unsigned_apks_do_not_create_a_false_certificate_mismatch() -> None:
+    submitted = report(modified=False)
+    reference = report(modified=False)
+    submitted.metadata.signing.certificates = []
+    reference.metadata.signing.certificates = []
+
+    differences = compare_reports(submitted, reference)
+
+    assert differences.signing_certificate_matches is True

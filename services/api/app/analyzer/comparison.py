@@ -35,9 +35,9 @@ def compare_reports(submitted: AnalysisReport, reference: AnalysisReport) -> Com
 
     submitted_certificates = _certificate_fingerprints(submitted)
     reference_certificates = _certificate_fingerprints(reference)
-    certificate_matches = bool(submitted_certificates) and (
-        submitted_certificates == reference_certificates
-    )
+    # Two unsigned APKs have the same certificate state. Treating both empty
+    # certificate sets as a mismatch incorrectly labels them as repackaged.
+    certificate_matches = submitted_certificates == reference_certificates
 
     return ComparisonDiff(
         identical_file=submitted.sha256 == reference.sha256,

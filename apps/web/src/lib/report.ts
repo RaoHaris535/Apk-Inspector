@@ -98,6 +98,30 @@ export interface ComparisonReport {
   possible_repackaging: boolean;
 }
 
+export type ComparisonVerdict = "identical" | "similar" | "different";
+
+export function comparisonDifferenceCount(report: ComparisonReport) {
+  const differences = report.differences;
+  return (
+    Number(!differences.package_name_matches) +
+    Number(!differences.signing_certificate_matches) +
+    differences.added_permissions.length +
+    differences.removed_permissions.length +
+    differences.added_components.length +
+    differences.removed_components.length +
+    differences.added_urls.length +
+    differences.removed_urls.length +
+    differences.added_native_libraries.length +
+    differences.removed_native_libraries.length +
+    Number(differences.risk_score_delta !== 0)
+  );
+}
+
+export function comparisonVerdict(report: ComparisonReport): ComparisonVerdict {
+  if (report.differences.identical_file) return "identical";
+  return comparisonDifferenceCount(report) === 0 ? "similar" : "different";
+}
+
 export function formatBytes(bytes: number) {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
